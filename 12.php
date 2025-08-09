@@ -355,15 +355,8 @@ final class CTM_Custom_Title_Manager {
         // Normalize line endings
         $raw = str_replace(["\r\n", "\r"], "\n", $raw);
 
-        // Detect delimiter from first line: comma, semicolon, or tab
-        $firstLine = strtok($raw, "\n");
-        $counts = [
-            ','  => substr_count($firstLine, ','),
-            ';'  => substr_count($firstLine, ';'),
-            "\t" => substr_count($firstLine, "\t"),
-        ];
-        arsort($counts);
-        $delimiter = key($counts);
+        // Detect delimiter using the new robust method, with a fallback to comma.
+        $delimiter = $this->detect_csv_delimiter($raw) ?? ',';
 
         // Re-open as SplFileObject for robust CSV parsing
         $tmp2 = tmpfile();
@@ -445,6 +438,45 @@ final class CTM_Custom_Title_Manager {
             $msg .= '<br><small>' . esc_html__('Samples:', 'custom-title-manager') . ' ' . esc_html(implode(' | ', $sample)) . '</small>';
         }
         $this->redirect_with_admin_notice('success', $msg);
+    }
+
+    private function detect_csv_delimiter($csv_string, $candidates = [',', ';', "\t"], $lines_to_check = 5) {
+        $lines = array_slice(explode("\n", $csv_string), 0, $lines_to_check);
+        $results = [];
+
+        foreach ($candidates as $delimiter) {
+            $line_counts = [];
+            $all_lines_consistent = true;
+            $first_count = null;
+
+            foreach ($lines as $line) {
+                $line = trim($line);
+                if (empty($line)) {
+                    continue;
+                }
+                $fields = str_getcsv($line, $delimiter);
+                $count = count($fields);
+
+                if ($first_count === null) {
+                    $first_count = $count;
+                } elseif ($count !== $first_count) {
+                    $all_lines_consistent = false;
+                    break;
+                }
+            }
+
+            if ($all_lines_consistent && $first_count > 1) {
+                $results[$delimiter] = $first_count;
+            }
+        }
+
+        if (empty($results)) {
+            return null;
+        }
+
+        // Return the delimiter that results in the most columns.
+        arsort($results);
+        return key($results);
     }
 
     private function redirect_with_admin_notice($type, $message) {
